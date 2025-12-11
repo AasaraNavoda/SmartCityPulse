@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Weather Search</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 600px;
+            margin: 40px auto;
+            padding: 10px;
+        }
+        h1 {
+            text-align: center;
+        }
+        .search-box {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+        input[type="text"] {
+            flex: 1;
+            padding: 8px;
+        }
+        button {
+            padding: 8px 16px;
+            cursor: pointer;
+        }
+        .result {
+            border: 1px solid #ddd;
+            padding: 15px;
+            border-radius: 6px;
+            display: none;
+            margin-bottom: 20px;
+        }
+        .error {
+            color: red;
+            margin-top: 10px;
+        }
+        .section-title {
+            margin-top: 0;
+        }
+    </style>
+</head>
+<body>
+    <h1>Weather Search</h1>
+
+    <div class="search-box">
+        <input
+            type="text"
+            id="cityInput"
+            placeholder="Enter city (e.g. Colombo)"
+        />
+        <button id="searchBtn">Search</button>
+    </div>
+
+    <div id="error" class="error"></div>
+
+    <!-- WEATHER RESULT BOX -->
+    <div id="result" class="result">
+        <h2 id="cityName" class="section-title"></h2>
+        <p><strong>Temperature:</strong> <span id="temp"></span> °C</p>
+        <p><strong>Feels like:</strong> <span id="feelsLike"></span> °C</p>
+        <p><strong>Weather:</strong> <span id="description"></span></p>
+        <p><strong>Humidity:</strong> <span id="humidity"></span>%</p>
+    </div>
+
+    <!-- AIR QUALITY RESULT BOX -->
+    <div id="airResult" class="result">
+        <h2 class="section-title">Air Quality</h2>
+        <p><strong>Location:</strong> <span id="aqLocation"></span></p>
+        <p><strong>Pollutant:</strong> <span id="aqParameter"></span></p>
+        <p><strong>Value:</strong> <span id="aqValue"></span> <span id="aqUnit"></span></p>
+        <p><strong>Last Updated:</strong> <span id="aqUpdated"></span></p>
+    </div>
+
+    <script>
+        // =========================
+        // CONFIG
+        // =========================
+        const BACKEND_URL = "http://localhost:3000/api/weather";
+
+        const searchBtn = document.getElementById("searchBtn");
+        const cityInput = document.getElementById("cityInput");
+        const resultDiv = document.getElementById("result");
+        const airResultDiv = document.getElementById("airResult");
+        const errorDiv = document.getElementById("error");
+
+        searchBtn.addEventListener("click", () => {
+            const city = cityInput.value.trim();
+            if (!city) {
+                showError("Please enter a city name.");
+                return;
+            }
+            getWeatherAndAir(city);
+        });
+
+        cityInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                searchBtn.click();
+            }
+        });
+
+        // =========================
+        // MAIN FUNCTION
+        // =========================
+        async function getWeatherAndAir(city) {
+            errorDiv.textContent = "";
+            resultDiv.style.display = "none";
+            airResultDiv.style.display = "none";
+
+            try {
+                // 1) WEATHER FROM BACKEND
+                const url = BACKEND_URL + "?city=" + encodeURIComponent(city);
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    if (response.status === 404) {
+                        showError("City not found. Please check the city name.");
+                    } else {
+                        showError("Error: " + response.status + " - " + response.statusText);
+                    }
+                    return;
+                }
+
+                const data = await response.json();
+
+                // SHOW WEATHER DATA
+                document.getElementById("cityName").textContent =
+                    data.city + ", " + data.country;
+                document.getElementById("temp").textContent = data.temp;
+                document.getElementById("feelsLike").textContent = data.feelsLike;
+                document.getElementById("description").textContent = data.description;
+                document.getElementById("humidity").textContent = data.humidity;
+
+                resultDiv.style.display = "block";
+
+                // 2) AIR QUALITY - MOCK DATA (NO REAL API)
+                const airQuality = makeMockAirQuality(city);
+
+                // 3) SAVE TO BACKEND / MONGODB
+                await saveSearchToBackend({
+                    city: data.city,
+                    country: data.country,
+                    temp: data.temp,
+                    feelsLike: data.feelsLike,
+                    description: data.description,
+                    humidity: data.humidity,
+                    airQuality: airQuality
+                });
+
+            } catch (err) {
+                console.error(err);
+                showError("Network error. Check your internet connection or backend server.");
+            }
+        }
+
+        // =========================
+        // MOCK AIR QUALITY DATA
+        // =========================
+        function makeMockAirQuality(city) {
+            const aqLocation = document.getElementById("aqLocation");
+            const aqParameter = document.getElementById("aqParameter");
+            const aqValue = document.getElementById("aqValue");
+            const aqUnit = document.getElementById("aqUnit");
+            const aqUpdated = document.getElementById("aqUpdated");
+
+            aqLocation.textContent = city + " - Demo Data";
+            aqParameter.textContent = "PM2.5";
+            aqValue.textContent = "35";
+            aqUnit.textContent = "µg/m³";
+            aqUpdated.textContent = new Date().toLocaleString();
+
+            airResultDiv.style.display = "block";
+
+            // Return object to save in MongoDB
+            return {
+                mock: true,
+                city: city,
+                parameter: "PM2.5",
+                value: 35,
+                unit: "µg/m³",
+                updatedAt: new Date().toISOString()
+            };
+        }
+
+        // =========================
+        // SAVE SEARCH TO BACKEND
+        // =========================
+        async function saveSearchToBackend(searchData) {
+            console.log("🔥 Sending to backend:", searchData);
+
+            try {
+                const res = await fetch("http://localhost:3000/api/save-search", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(searchData)
+                });
+
+                const result = await res.json();
+                console.log("✅ Backend response:", result);
+            } catch (e) {
+                console.error("❌ Save failed:", e);
+            }
+        }
+
+        // =========================
+        // ERROR HANDLER
+        // =========================
+        function showError(msg) {
+            errorDiv.textContent = msg;
+            resultDiv.style.display = "none";
+            airResultDiv.style.display = "none";
+        }
+    </script>
+</body>
+</html>
+
+
